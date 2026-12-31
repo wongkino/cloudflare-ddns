@@ -23,14 +23,13 @@
 
 圖中是範例資料（`example.com`、`203.0.113.10`），不是某一次部署。
 
-狀態頁是淺色 DNS 主控台：橘色訊號條、狀況方塊，然後是 Type、Name、Content、Proxy status 的表格。
+最上面是目前公網位址，接著是 DNS 紀錄和更換紀錄。淺色與深色跟著系統設定。
 
-![單一 zone 狀態頁。橘色訊號條下是狀況方塊、監視名稱的 DNS 表格，以及更換紀錄。](docs/status-single.png)
+![單一 zone 狀態頁。最上面是狀況與可複製的公網 IPv4，下面是 DNS 表格和更換紀錄。](docs/status-single.png)
 
-- 橘色訊號條與 LIVE 表示運作中。映像版本在 LIVE 旁邊。
-- 三個方塊分別是狀況、灰雲或橙雲，以及上次核對。
-- 位址列是目前公網位址。這張圖只監視 A，所以只顯示 IPv4。
-- 「監視中的紀錄」是 DNS 表格。灰雲膠囊表示只走 DNS，橙雲膠囊表示經過代理。
+- 第一行是狀況與上次核對時間。最近一次檢查失敗，或頁面連不上程式時會變成紅色。映像版本在標題旁邊。
+- 大字是目前公網位址，旁邊可以複製。這張圖只監視 A，所以只顯示 IPv4。查不到的那一邊會寫「查不到」。
+- 「監視中的紀錄」是 DNS 表格。灰雲表示只走 DNS，橙雲表示經過代理。
 - 「更換紀錄」只在位址真的改變時出現。箭頭左邊是舊位址。
 
 ### 多個指定 zone
@@ -41,9 +40,9 @@
 
 ### 手機
 
-![手機上的單一 zone 狀態頁。狀況方塊改成直排，DNS 表格在窄螢幕上仍可閱讀。](docs/status-phone.png)
+![手機上的單一 zone 狀態頁。每筆 DNS 紀錄排成兩行，不必橫向捲動。](docs/status-phone.png)
 
-窄螢幕時三個狀況方塊改成直排，DNS 表格可以橫向捲動。語言可切換繁體中文、簡體中文與 English。
+窄螢幕時每筆紀錄排成兩行。語言可切換繁體中文、簡體中文與 English，第一次開啟時跟著瀏覽器的語言。
 
 在這台機器上看版面、不連 Cloudflare：
 
@@ -51,7 +50,7 @@
 python3 -m web.dev_server
 ```
 
-這個預覽只用單一 zone 的範例。
+這個預覽預設用單一 zone 的範例。後面加上 `multi`、`failed` 或 `waiting` 可以看其他範例。
 
 ## 🚀 快速開始
 
@@ -121,7 +120,7 @@ docker compose -f docker-compose.multi.yml logs -f
 
 `WEB_UI` 預設關閉。設為 `true` 後，同一個程式在主機網路的 `WEB_PORT`（預設 `8080`）提供狀態頁。不要另加 `ports`。`WEB_UI` 為 `false` 時這個連接埠不會開啟。打開 `http://127.0.0.1:8080`。
 
-頁面內容就是這一個容器的 `DOMAIN`。沒有切換。位址真的改變才寫入更換紀錄，最多 100 筆。演練不會寫入紀錄。LIVE 旁邊的版本號是建置時寫進這個映像的版本。`/api/status` 會帶 `version`。
+頁面內容就是這一個容器的 `DOMAIN`。沒有切換。位址真的改變才寫入更換紀錄，最多 100 筆。演練不會寫入紀錄。標題旁邊的版本號是建置時寫進這個映像的版本。`/api/status` 會帶 `version`。
 
 #### 演練
 
@@ -167,7 +166,7 @@ docker compose -f docker-compose.multi.yml down
 
 位址與上次成功核對時相同時，這一輪不查 Cloudflare。最多每隔 `RECHECK_SECONDS`（預設一小時）仍會完整核對一次，所以在 Cloudflare 上手動改過的紀錄，最遲會在這個間隔內被改回。`DRY_RUN` 期間每輪都完整檢查。
 
-查詢或 Cloudflare API 失敗時，既有紀錄保持原狀。
+查詢或 Cloudflare API 失敗時，未更新的紀錄保持原狀。其中一個 zone 失敗時，其他 zone 照常更新並通知，下一輪會全部重新核對。
 
 ### 設定
 
@@ -182,7 +181,7 @@ docker compose -f docker-compose.multi.yml down
 | `CLOUDFLARE_ZONE_ID` | no | lookup | Same order and count as `DOMAIN` |
 | `INTERVAL_SECONDS` | no | `30` | Seconds between rounds. A positive integer |
 | `RECHECK_SECONDS` | no | `3600` | Full Cloudflare check while the address is unchanged |
-| `DNS_TTL` | no | `60` | TTL in seconds. Falls back to automatic TTL |
+| `DNS_TTL` | no | `60` | TTL in seconds. Falls back to automatic TTL. Proxied records always use automatic TTL |
 | `CF_PROXIED` | no | `false` | `true`, `1`, or `yes` enables the orange cloud |
 | `DRY_RUN` | no | `false` | `true`, `1`, or `yes` logs changes without writing |
 | `APPRISE_URLS` | no | empty | Notification URLs, separated by spaces |
@@ -255,6 +254,8 @@ ghcr.io/wongkino/cloudflare-ddns:arm64
 │   ├── status-multi.png
 │   ├── status-phone.png
 │   └── status-single.png
+├── tests/
+│   └── test_updater.py
 ├── web/
 │   ├── dev_server.py
 │   ├── fixtures.py

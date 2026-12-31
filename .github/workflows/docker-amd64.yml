@@ -64,6 +64,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 推上 main 會直接部署，測試沒過就不要建置。
+      - name: Test
+        run: python3 -m unittest tests.test_updater
+
       - name: Set up QEMU
         if: needs.prepare.outputs.platform == 'arm64'
         uses: docker/setup-qemu-action@v3

@@ -12,6 +12,7 @@ import errno
 import ipaddress
 import json
 import os
+import re
 import signal
 import ssl
 import sys
@@ -33,30 +34,12 @@ IPV6_SOURCES = (
     "https://ipv6.icanhazip.com",
     "https://v6.ident.me",
 )
-CGNAT = ipaddress.ip_network("100.64.0.0/10")
-# Ranges that must not be published, including ones older Python builds
-# still treat as global.
+# 可公布的 IPv6 只會在 2000::/3，再扣掉其中的特殊用途區段：
+# 協定保留（含 Teredo、ORCHID）、說明用、6to4。
+IPV6_GLOBAL = ipaddress.ip_network("2000::/3")
 IPV6_BLOCKED = tuple(
     ipaddress.ip_network(cidr)
-    for cidr in (
-        "::/128",
-        "::1/128",
-        "::ffff:0:0/96",
-        "64:ff9b::/96",
-        "64:ff9b:1::/48",
-        "100::/64",
-        "2001::/32",
-        "2001:2::/48",
-        "2001:10::/28",
-        "2001:20::/28",
-        "2001:db8::/32",
-        "2002::/16",
-        "3fff::/20",
-        "fc00::/7",
-        "fe80::/10",
-        "fec0::/10",
-        "ff00::/8",
-    )
+    for cidr in ("2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20")
 )
 # 整段網路或這個位址族不可用時才停止後續查詢站。
 # 單一主機不可達（EHOSTUNREACH）要改試下一個來源。
@@ -135,13 +118,6 @@ def same_ip(left, right):
         return False
 
 
-def cname_target(records):
-    for record in records:
-        if record.get("type") == "CNAME":
-            return record.get("content")
-    return None
-
-
 def send_notice(urls, title, body):
     if not urls:
         return
@@ -163,12 +139,14 @@ def send_notice(urls, title, body):
         log("Apprise 通知發送失敗")
 
 
+def split_list(raw):
+    """拆開逗號（含全形）或換行分隔的清單，去掉空白、結尾的點與重複項目。"""
+    parts = (part.strip().rstrip(".").lower() for part in re.split(r"[,，\n]", raw or ""))
+    return list(dict.fromkeys(part for part in parts if part))
+
+
 def domains(raw):
-    found = []
-    for part in raw.replace("，", ",").split(","):
-        part = part.strip().rstrip(".").lower()
-        if part and part not in found:
-            found.append(part)
+    found = split_list(raw)
     if not found:
         raise SystemExit("DOMAIN 至少要有一個網域")
     return found
@@ -185,13 +163,11 @@ def zone_ids(raw, count):
 
 
 def record_names(raw, domain_list):
-    text = (raw or "").strip()
-    parts = ["@"] if not text else []
-    if text:
-        for part in text.replace("\n", ",").replace("，", ",").split(","):
-            part = part.strip().rstrip(".").lower()
-            if part and part not in parts:
-                parts.append(part)
+    parts = split_list(raw)
+    if not parts:
+        if (raw or "").strip():
+            raise SystemExit("A_RECORDS 沒有可用的名稱")
+        parts = ["@"]
     grouped = {domain: [] for domain in domain_list}
     for part in parts:
         if part == "@" or "." not in part:
@@ -217,58 +193,30 @@ def record_names(raw, domain_list):
 
 
 def record_types(raw):
-    text = (raw or "").strip()
-    if not text:
+    if not (raw or "").strip():
         return ["A", "AAAA"]
-    selected = []
-    for part in text.replace("，", ",").split(","):
-        kind = part.strip().upper()
-        if not kind:
-            continue
-        if kind not in {"A", "AAAA"}:
-            raise SystemExit("RECORD_TYPES 只能是 A、AAAA，或 A,AAAA")
-        if kind not in selected:
-            selected.append(kind)
+    selected = [part.upper() for part in split_list(raw)]
     if not selected:
         raise SystemExit("RECORD_TYPES 至少要有 A 或 AAAA")
-    return [kind for kind in ("A", "AAAA") if kind in selected]
+    if not set(selected) <= {"A", "AAAA"}:
+        raise SystemExit("RECORD_TYPES 只能是 A、AAAA，或 A,AAAA")
+    return sorted(selected)
 
 
 def is_public_ipv4(value):
     try:
-        address = ipaddress.ip_address(value.strip())
+        address = ipaddress.IPv4Address(value.strip())
     except ValueError:
         return False
-    return (
-        address.version == 4
-        and address not in CGNAT
-        and not address.is_private
-        and not address.is_loopback
-        and not address.is_link_local
-        and not address.is_multicast
-        and not address.is_reserved
-        and not address.is_unspecified
-    )
+    return address.is_global and not address.is_multicast and not address.is_reserved
 
 
 def is_public_ipv6(value):
     try:
-        address = ipaddress.ip_address(value.strip())
+        address = ipaddress.IPv6Address(value.strip())
     except ValueError:
         return False
-    if address.version != 6 or address.ipv4_mapped is not None:
-        return False
-    if any(address in network for network in IPV6_BLOCKED):
-        return False
-    return (
-        not address.is_private
-        and not address.is_loopback
-        and not address.is_link_local
-        and not address.is_multicast
-        and not address.is_reserved
-        and not address.is_unspecified
-        and not address.is_site_local
-    )
+    return address in IPV6_GLOBAL and not any(address in network for network in IPV6_BLOCKED)
 
 
 def unreachable(error):
@@ -340,11 +288,14 @@ def public_ipv6():
 
 
 class Cloudflare:
-    def __init__(self, token, zone_id, domain, ttl, dry_run, proxied=False):
-        self.token = token
+    """一個 zone 的紀錄。"""
+
+    def __init__(self, token, zone_id, domain, names, ttl, dry_run, proxied=False):
         self.zone_id = zone_id
         self.domain = domain
-        self.ttl = ttl
+        self.names = names
+        # 橙雲紀錄的 TTL 由 Cloudflare 固定為自動（1）。拿別的值去比，每次核對都會白寫一次。
+        self.ttl = 1 if proxied else ttl
         self.dry_run = dry_run
         self.proxied = proxied
         self.headers = {
@@ -367,13 +318,12 @@ class Cloudflare:
 
     def resolve_zone(self):
         if self.zone_id:
-            return self.zone_id
+            return
         query = urllib.parse.urlencode({"name": self.domain})
         zones = self._call(f"/zones?{query}").get("result") or []
         if not zones:
             raise RuntimeError(f"找不到 Cloudflare zone {self.domain}")
         self.zone_id = zones[0]["id"]
-        return self.zone_id
 
     def list_records(self):
         records = []
@@ -387,45 +337,50 @@ class Cloudflare:
                 return records
             page += 1
 
+    def sync(self, found, changes):
+        """把每個名稱設成 found 的位址。變更逐筆加進 changes，中途失敗也不會遺漏已完成的。"""
+        self.resolve_zone()
+        records = self.list_records()
+        for name in self.names:
+            for kind, address in found.items():
+                if address is None:
+                    continue
+                change = self.ensure_record(records, name, address, kind)
+                if change:
+                    changes.append(change)
+
+    def _flags_match(self, record):
+        return bool(record.get("proxied")) == self.proxied and record.get("ttl") == self.ttl
+
     def ensure_record(self, records, name, ip, record_type):
         owned = [record for record in records if record.get("name") == name]
-        previous_cname = cname_target(owned)
-        for record in list(owned):
-            if record.get("type") != "CNAME":
-                continue
-            self._delete(record)
-            owned.remove(record)
-            if record in records:
+        previous = None
+        for record in owned:
+            if record.get("type") == "CNAME":
+                previous = record.get("content")
+                self._delete(record)
                 records.remove(record)
         matches = [record for record in owned if record.get("type") == record_type]
         if not matches:
             self._create(name, record_type, ip)
-            return {"name": name, "type": record_type, "before": previous_cname, "after": ip}
+            return {"name": name, "type": record_type, "before": previous, "after": ip}
 
-        def keep_score(record):
-            if not same_ip(record.get("content"), ip):
-                return 0
-            if bool(record.get("proxied")) != self.proxied or record.get("ttl") != self.ttl:
-                return 1
-            return 2
-
-        primary = max(matches, key=keep_score)
+        # 優先保留位址已經正確的那筆，其次是代理與 TTL 也正確的。
+        primary = max(
+            matches,
+            key=lambda record: (same_ip(record.get("content"), ip), self._flags_match(record)),
+        )
         previous = primary.get("content")
-        if (
-            not same_ip(previous, ip)
-            or bool(primary.get("proxied")) != self.proxied
-            or primary.get("ttl") != self.ttl
-        ):
+        moved = not same_ip(previous, ip)
+        if moved or not self._flags_match(primary):
             self._patch(primary, name, record_type, ip)
         else:
             log(f"{name} {record_type} 已是 {ip}")
         for extra in matches:
-            if extra is primary:
-                continue
-            self._delete(extra)
-            if extra in records:
+            if extra is not primary:
+                self._delete(extra)
                 records.remove(extra)
-        if not same_ip(previous, ip):
+        if moved:
             return {"name": name, "type": record_type, "before": previous, "after": ip}
         return None
 
@@ -455,17 +410,11 @@ class Cloudflare:
 
     def _patch(self, record, name, record_type, ip):
         previous = record.get("content")
-        proxy_changed = bool(record.get("proxied")) != self.proxied
         if not same_ip(previous, ip):
             log(f"更新 {name} {record_type} {previous} -> {ip}")
-        elif proxy_changed and record.get("ttl") != self.ttl:
-            state = "橙雲" if self.proxied else "灰雲"
-            log(f"更新 {name} {record_type} 為{state}，TTL 為 {self.ttl}")
-        elif proxy_changed:
-            state = "橙雲" if self.proxied else "灰雲"
-            log(f"更新 {name} {record_type} 為{state}")
         else:
-            log(f"更新 {name} {record_type} 的 TTL 為 {self.ttl}")
+            cloud = "橙雲" if self.proxied else "灰雲"
+            log(f"更新 {name} {record_type} 為{cloud}，TTL {self.ttl}")
         if not self.dry_run:
             self._write(
                 "PATCH",
@@ -491,70 +440,17 @@ def lookup_family(family, record_type, func):
     return address
 
 
-def addresses_match(found, applied, types):
-    for kind in types:
-        current = found.get(kind)
-        if current is None or not same_ip(applied.get(kind), current):
-            return False
-    return True
-
-
-def publish_web(zones, types, found, changes, dry_run, proxied):
-    if not env_bool("WEB_UI"):
-        return
-    from web.snapshot import record
-
-    record(
-        zones,
-        types,
-        found,
-        changes,
-        dry_run,
-        proxied,
-        env_int("INTERVAL_SECONDS", 30),
+def addresses_match(found, applied):
+    """查不到的位址族本來就不會寫入，所以不列入比較。"""
+    return all(
+        same_ip(applied.get(kind), address)
+        for kind, address in found.items()
+        if address is not None
     )
 
 
-def sync_once(cloudflare, zones, urls, dry_run, types, state, recheck_seconds):
-    families = {"A": ("IPv4", public_ipv4), "AAAA": ("IPv6", public_ipv6)}
-    found = {}
-    for kind in types:
-        family, func = families[kind]
-        found[kind] = lookup_family(family, kind, func)
-    if all(found[kind] is None for kind in types):
-        labels = " 或 ".join("IPv4" if kind == "A" else "IPv6" for kind in types)
-        raise RuntimeError(f"查不到公網 {labels}")
-    now = time.time()
-    skipped = (
-        not dry_run
-        and now - state["checked_at"] < recheck_seconds
-        and addresses_match(found, state["applied"], types)
-    )
-    changes = []
-    if skipped:
-        log("位址沒有改變，本輪不查 Cloudflare")
-    else:
-        for zone in zones:
-            cloudflare.domain = zone["domain"]
-            cloudflare.zone_id = zone["zone_id"]
-            cloudflare.resolve_zone()
-            zone["zone_id"] = cloudflare.zone_id
-            records = cloudflare.list_records()
-            for name in zone["names"]:
-                for kind in types:
-                    address = found[kind]
-                    if address is None:
-                        continue
-                    change = cloudflare.ensure_record(records, name, address, kind)
-                    if change:
-                        changes.append(change)
-        if not dry_run:
-            for kind in types:
-                if found[kind] is not None:
-                    state["applied"][kind] = found[kind]
-            state["checked_at"] = now
-    publish_web(zones, types, found, changes, dry_run, cloudflare.proxied)
-    if skipped or not changes:
+def announce(urls, found, changes, dry_run):
+    if not changes:
         return
     title, body = notice_text(found.get("A"), found.get("AAAA"), changes)
     if dry_run:
@@ -566,331 +462,52 @@ def sync_once(cloudflare, zones, urls, dry_run, types, state, recheck_seconds):
         log(f"Apprise 通知失敗：{error}")
 
 
+def sync_once(zones, urls, dry_run, types, state, recheck_seconds, status=None):
+    families = {"A": ("IPv4", public_ipv4), "AAAA": ("IPv6", public_ipv6)}
+    found = {}
+    for kind in types:
+        family, func = families[kind]
+        found[kind] = lookup_family(family, kind, func)
+    if not any(found.values()):
+        raise RuntimeError(f"查不到公網 {' 或 '.join(families[kind][0] for kind in types)}")
+    now = time.time()
+    changes = []
+    failures = []
+    if (
+        not dry_run
+        and now - state["checked_at"] < recheck_seconds
+        and addresses_match(found, state["applied"])
+    ):
+        log("位址沒有改變，本輪不查 Cloudflare")
+    else:
+        for zone in zones:
+            try:
+                zone.sync(found, changes)
+            except Exception as error:
+                failures.append(f"{zone.domain}：{error}")
+        if failures:
+            # 有的 zone 可能已經寫入，下一輪一定要重新核對。
+            state["checked_at"] = 0.0
+        elif not dry_run:
+            state["applied"].update({kind: ip for kind, ip in found.items() if ip})
+            state["checked_at"] = now
+    if status:
+        try:
+            status.record(found, changes)
+        except OSError as error:
+            log(f"更換紀錄無法存檔：{error}")
+    announce(urls, found, changes, dry_run)
+    if failures:
+        raise RuntimeError("；".join(failures))
+
+
 def handle_stop(signum, _frame):
     global STOP
     STOP = True
     log(f"收到停止訊號 {signum}")
 
 
-def self_test():
-    assert is_public_ipv4("112.118.9.35")
-    assert is_public_ipv4(" 220.246.129.116\n")
-    assert not is_public_ipv4("10.0.0.1")
-    assert not is_public_ipv4("100.64.1.1")
-    assert not is_public_ipv4("not-an-ip")
-    assert is_public_ipv6("2606:4700:4700::1111")
-    assert is_public_ipv6(" 2001:4860:4860::8888\n")
-    assert not is_public_ipv6("fe80::1")
-    assert not is_public_ipv6("fd12:3456:789a::1")
-    assert not is_public_ipv6("::1")
-    assert not is_public_ipv6("2001:db8::1")
-    assert not is_public_ipv6("2001:20::1")
-    assert not is_public_ipv6("2002:c000:201::")
-    assert not is_public_ipv6("::ffff:8.8.8.8")
-    assert not is_public_ipv6("1.2.3.4")
-    assert not is_public_ipv6("not-an-ip")
-    assert same_ip("2001:db8::1", "2001:0db8:0000::0001")
-    assert not same_ip("2001:db8::1", "2001:db8::2")
-    assert unreachable(OSError(errno.ENETUNREACH, "network unreachable"))
-    assert unreachable(urllib.error.URLError(OSError(errno.ENETUNREACH, "network is unreachable")))
-    assert unreachable(OSError(errno.EAFNOSUPPORT, "address family not supported"))
-    assert unreachable(OSError(errno.EADDRNOTAVAIL, "can't assign requested address"))
-    assert not unreachable(OSError(errno.EHOSTUNREACH, "no route to host"))
-    assert not unreachable(TimeoutError("timed out"))
-    assert record_types("") == ["A", "AAAA"]
-    assert record_types("a") == ["A"]
-    assert record_types("aaaa") == ["AAAA"]
-    assert record_types("AAAA, A") == ["A", "AAAA"]
-    try:
-        record_types("CNAME")
-    except SystemExit:
-        pass
-    else:
-        raise AssertionError("其他紀錄類型應被拒絕")
-    assert record_names("@, vpn ,example.com", ["example.com"]) == {
-        "example.com": ["example.com", "vpn.example.com"],
-    }
-    assert record_names("@,nas", ["example.com", "example.net"]) == {
-        "example.com": ["example.com", "nas.example.com"],
-        "example.net": ["example.net", "nas.example.net"],
-    }
-    assert record_names("@,vpn.example.com", ["example.com", "example.net"]) == {
-        "example.com": ["example.com", "vpn.example.com"],
-        "example.net": ["example.net"],
-    }
-    assert zone_ids("", 2) == ["", ""]
-    assert zone_ids("a,b", 2) == ["a", "b"]
-    try:
-        record_names("other.net", ["example.com"])
-    except SystemExit:
-        pass
-    else:
-        raise AssertionError("其他 zone 的名稱應被拒絕")
-    try:
-        record_names("vpn.example.com", ["example.com", "example.net"])
-    except SystemExit:
-        pass
-    else:
-        raise AssertionError("沒有名稱的 zone 應被拒絕")
-    try:
-        zone_ids("only-one", 2)
-    except SystemExit:
-        pass
-    else:
-        raise AssertionError("zone ID 數量不符應被拒絕")
-    assert apprise_urls("discord://a/b tgram://c/d") == ["discord://a/b", "tgram://c/d"]
-    assert apprise_urls("https://apprise.example.com/notify/cloudflare") == [
-        "apprises://apprise.example.com/cloudflare"
-    ]
-    assert apprise_urls("") == []
-    title, body = notice_text(
-        "1.2.3.4",
-        "2606:4700:4700::1111",
-        [
-            {"name": "wan1.example.com", "type": "A", "before": "9.9.9.9", "after": "1.2.3.4"},
-            {
-                "name": "wan1.example.com",
-                "type": "AAAA",
-                "before": "2001:db8::1",
-                "after": "2606:4700:4700::1111",
-            },
-        ],
-    )
-    assert title == "IP changed"
-    assert "Current public IPv4: 1.2.3.4" in body
-    assert "Current public IPv6: 2606:4700:4700::1111" in body
-    assert "wan1.example.com A: 9.9.9.9 → 1.2.3.4" in body
-    assert "wan1.example.com AAAA: 2001:db8::1 → 2606:4700:4700::1111" in body
-    cloudflare = Cloudflare("token", "zone", "example.com", 60, True)
-    records = [
-        {
-            "id": "1",
-            "name": "wan1.example.com",
-            "type": "CNAME",
-            "content": "target.example",
-            "ttl": 60,
-            "proxied": False,
-        },
-        {
-            "id": "2",
-            "name": "nas.example.com",
-            "type": "A",
-            "content": "1.1.1.1",
-            "ttl": 60,
-            "proxied": False,
-        },
-        {
-            "id": "3",
-            "name": "nas.example.com",
-            "type": "AAAA",
-            "content": "2001:db8::1",
-            "ttl": 1,
-            "proxied": True,
-        },
-        {
-            "id": "4",
-            "name": "nas.example.com",
-            "type": "AAAA",
-            "content": "2001:db8::2",
-            "ttl": 60,
-            "proxied": False,
-        },
-    ]
-    created = cloudflare.ensure_record(records, "wan1.example.com", "203.0.113.5", "A")
-    assert created == {
-        "name": "wan1.example.com",
-        "type": "A",
-        "before": "target.example",
-        "after": "203.0.113.5",
-    }
-    assert all(record.get("type") != "CNAME" for record in records)
-    created_aaaa = cloudflare.ensure_record(records, "wan1.example.com", "2606:4700:4700::1111", "AAAA")
-    assert created_aaaa["before"] is None
-    assert created_aaaa["type"] == "AAAA"
-    assert cloudflare.ensure_record(records, "nas.example.com", "1.1.1.1", "A") is None
-    updated = cloudflare.ensure_record(records, "nas.example.com", "2606:4700:4700::1111", "AAAA")
-    assert updated["before"] == "2001:db8::1"
-    assert updated["after"] == "2606:4700:4700::1111"
-    assert [record["id"] for record in records if record.get("type") == "AAAA"] == ["3"]
-    same_form = [
-        {
-            "id": "5",
-            "name": "nas.example.com",
-            "type": "AAAA",
-            "content": "2606:4700:4700:0000:0000:0000:0000:1111",
-            "ttl": 60,
-            "proxied": False,
-        }
-    ]
-    assert cloudflare.ensure_record(same_form, "nas.example.com", "2606:4700:4700::1111", "AAAA") is None
-    keep_match = [
-        {
-            "id": "6",
-            "name": "vpn.example.com",
-            "type": "AAAA",
-            "content": "2001:db8::9",
-            "ttl": 60,
-            "proxied": False,
-        },
-        {
-            "id": "7",
-            "name": "vpn.example.com",
-            "type": "AAAA",
-            "content": "2606:4700:4700::1111",
-            "ttl": 60,
-            "proxied": False,
-        },
-    ]
-    assert cloudflare.ensure_record(keep_match, "vpn.example.com", "2606:4700:4700::1111", "AAAA") is None
-    assert [record["id"] for record in keep_match] == ["7"]
-    fix_flags = [
-        {
-            "id": "8",
-            "name": "vpn2.example.com",
-            "type": "A",
-            "content": "9.9.9.9",
-            "ttl": 60,
-            "proxied": False,
-        },
-        {
-            "id": "9",
-            "name": "vpn2.example.com",
-            "type": "A",
-            "content": "203.0.113.5",
-            "ttl": 1,
-            "proxied": True,
-        },
-    ]
-    assert cloudflare.ensure_record(fix_flags, "vpn2.example.com", "203.0.113.5", "A") is None
-    assert [record["id"] for record in fix_flags] == ["9"]
-    orange = Cloudflare("token", "zone", "example.com", 60, True, proxied=True)
-    stay_orange = [
-        {
-            "id": "10",
-            "name": "www.example.com",
-            "type": "A",
-            "content": "203.0.113.5",
-            "ttl": 60,
-            "proxied": True,
-        }
-    ]
-    assert orange.ensure_record(stay_orange, "www.example.com", "203.0.113.5", "A") is None
-    assert stay_orange[0]["proxied"] is True
-    turn_orange = [
-        {
-            "id": "11",
-            "name": "www.example.com",
-            "type": "A",
-            "content": "203.0.113.5",
-            "ttl": 60,
-            "proxied": False,
-        }
-    ]
-    assert orange.ensure_record(turn_orange, "www.example.com", "203.0.113.5", "A") is None
-    assert [record["id"] for record in turn_orange] == ["11"]
-    assert addresses_match(
-        {"A": "1.2.3.4", "AAAA": "2606:4700:4700::1111"},
-        {"A": "1.2.3.4", "AAAA": "2606:4700:4700:0000:0000:0000:0000:1111"},
-        ["A", "AAAA"],
-    )
-    assert not addresses_match({"A": "1.2.3.4"}, {"A": "1.2.3.5"}, ["A"])
-    assert not addresses_match({"A": "1.2.3.4"}, {}, ["A"])
-    assert not addresses_match(
-        {"A": "1.2.3.4", "AAAA": None},
-        {"A": "1.2.3.4", "AAAA": "2001:db8::1"},
-        ["A", "AAAA"],
-    )
-    import tempfile
-
-    folder = tempfile.mkdtemp()
-    os.environ["WEB_DATA"] = os.path.join(folder, "status.json")
-    from web.snapshot import configure
-    from web.snapshot import load
-    from web.snapshot import record
-    from web.version import app_version
-
-    configured = configure(
-        [
-            {"domain": "example.com", "names": ["wan1.example.com"]},
-            {"domain": "example.net", "names": ["example.net"]},
-        ],
-        ["A", "AAAA"],
-        False,
-        False,
-        30,
-    )
-    assert configured["view"] == "multi"
-    assert configured["updated_at"] is None
-    assert configured["version"] == app_version()
-    assert [zone["domain"] for zone in load()["zones"]] == ["example.com", "example.net"]
-
-    saved = record(
-        [{"domain": "example.com", "names": ["example.com"]}],
-        ["A"],
-        {"A": "203.0.113.10"},
-        [{"name": "example.com", "type": "A", "before": "203.0.113.9", "after": "203.0.113.10"}],
-        False,
-        False,
-        30,
-    )
-    assert saved["view"] == "single"
-    assert saved["version"] == app_version()
-    assert load()["history"][0]["after"] == "203.0.113.10"
-    record(
-        [
-            {"domain": "example.com", "names": ["wan1.example.com"]},
-            {"domain": "example.net", "names": ["example.net"]},
-        ],
-        ["A"],
-        {"A": "203.0.113.10"},
-        [{"name": "example.net", "type": "A", "before": None, "after": "203.0.113.10"}],
-        True,
-        False,
-        30,
-    )
-    assert load()["view"] == "multi"
-    assert len(load()["history"]) == 1
-    previous = os.environ.get("APP_VERSION")
-    os.environ["APP_VERSION"] = "9.9.9-test"
-    server = None
-    try:
-        assert app_version() == "9.9.9-test"
-        assert load()["version"] == "9.9.9-test"
-        from web.server import start
-
-        server = start(0, lambda _view: {"view": "single", "version": "0.0.0-stale"})
-        port = server.server_address[1]
-        body = None
-        error = None
-        deadline = time.time() + 5
-        while time.time() < deadline:
-            try:
-                with urllib.request.urlopen(
-                    f"http://127.0.0.1:{port}/api/status", timeout=2
-                ) as response:
-                    body = json.load(response)
-                break
-            except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
-                error = exc
-                time.sleep(0.05)
-        assert body is not None, error
-        assert body["version"] == "9.9.9-test"
-        assert body["view"] == "single"
-    finally:
-        if server is not None:
-            server.shutdown()
-            server.server_close()
-        if previous is None:
-            os.environ.pop("APP_VERSION", None)
-        else:
-            os.environ["APP_VERSION"] = previous
-    log("自我測試通過")
-
-
 def main():
-    if os.environ.get("SELF_TEST") == "1":
-        self_test()
-        return
     from web.version import app_version
 
     log(f"版本 {app_version()}")
@@ -899,25 +516,19 @@ def main():
     domain_list = domains(required("DOMAIN"))
     names_by_domain = record_names(os.environ.get("A_RECORDS", ""), domain_list)
     ids = zone_ids(os.environ.get("CLOUDFLARE_ZONE_ID", ""), len(domain_list))
-    zones = [
-        {"domain": domain, "zone_id": zone_id, "names": names_by_domain[domain]}
-        for domain, zone_id in zip(domain_list, ids)
-    ]
     types = record_types(os.environ.get("RECORD_TYPES", ""))
     interval = env_int("INTERVAL_SECONDS", 30)
     recheck = env_int("RECHECK_SECONDS", 3600)
     dry_run = env_bool("DRY_RUN")
     proxied = env_bool("CF_PROXIED")
     urls = apprise_urls(os.environ.get("APPRISE_URLS", ""))
-    cloudflare = Cloudflare(
-        required("CLOUDFLARE_API_TOKEN"),
-        "",
-        domain_list[0],
-        env_int("DNS_TTL", 60),
-        dry_run,
-        proxied,
-    )
-    watched = [f"{zone['domain']}（{', '.join(zone['names'])}）" for zone in zones]
+    token = required("CLOUDFLARE_API_TOKEN")
+    ttl = env_int("DNS_TTL", 60)
+    zones = [
+        Cloudflare(token, zone_id, domain, names_by_domain[domain], ttl, dry_run, proxied)
+        for domain, zone_id in zip(domain_list, ids)
+    ]
+    watched = [f"{zone.domain}（{', '.join(zone.names)}）" for zone in zones]
     log(
         f"開始監視 {'; '.join(watched)} 的 {' 與 '.join(types)}，每 {interval} 秒檢查一次"
         + ("，橙雲" if proxied else "，灰雲")
@@ -927,24 +538,32 @@ def main():
         log(f"IP 改變時會經 Apprise 發送通知（{len(urls)} 個目的地）")
     else:
         log("未設定 APPRISE_URLS，IP 改變時不會發送通知")
+    status = None
     if env_bool("WEB_UI"):
         from web.server import start
-        from web.snapshot import configure
-        from web.snapshot import load
+        from web.snapshot import Snapshot
 
-        configure(zones, types, proxied, dry_run, interval)
+        status = Snapshot(
+            [{"domain": zone.domain, "names": zone.names} for zone in zones],
+            types,
+            proxied,
+            dry_run,
+            interval,
+        )
         port = env_int("WEB_PORT", 8080)
-        start(port, lambda _view: load())
+        start(port, lambda: status.data)
         log(f"狀態頁 http://0.0.0.0:{port}")
     state = {"applied": {}, "checked_at": 0.0}
     while not STOP:
         started = time.time()
         try:
-            sync_once(cloudflare, zones, urls, dry_run, types, state, recheck)
+            sync_once(zones, urls, dry_run, types, state, recheck, status)
             with open("/tmp/healthy", "w", encoding="utf-8") as handle:
                 handle.write(str(started))
         except Exception as error:
-            log(f"這次檢查失敗，DNS 保持原狀：{error}")
+            log(f"這次檢查失敗，未更新的紀錄保持原狀：{error}")
+            if status:
+                status.fail()
         remaining = interval - (time.time() - started)
         while remaining > 0 and not STOP:
             time.sleep(min(1, remaining))

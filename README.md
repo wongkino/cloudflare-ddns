@@ -23,14 +23,13 @@ The container follows the host's default route. After the gateway changes, the n
 
 The pictures use sample data (`example.com`, `203.0.113.10`). They are not a deployment.
 
-The page is a light DNS console: an orange signal strip, status tiles, then a table of Type, Name, Content, and Proxy status.
+The current public address comes first, followed by the DNS records and the change list. Light and dark follow the system setting.
 
-![Status page for one zone. An orange strip sits above status tiles, a DNS table for the watched name, and a change list.](docs/status-single.png)
+![Status page for one zone. The state and the public IPv4 with a copy button are on top, then the DNS table and the change list.](docs/status-single.png)
 
-- The orange strip and the LIVE chip mean the updater is running. The image version sits beside that chip.
-- Three tiles show status, grey cloud or orange cloud, and the last check.
-- The address line is the current public address. This picture watches A only, so it shows IPv4.
-- Watched records are a DNS table. A grey-cloud pill means DNS-only, and an orange-cloud pill means proxied.
+- The top line shows the state and the last check. It turns red when the last check failed or the page can no longer reach the updater. The image version sits beside the title.
+- The large address is the current public address, with a copy button. This picture watches A only, so it shows IPv4. A family that cannot be read shows "Not found".
+- Watched records are a DNS table. A grey cloud means DNS-only, and an orange cloud means proxied.
 - A change appears only when an address itself changes. The old address is on the left of the arrow.
 
 ### Specific zones
@@ -41,9 +40,9 @@ The same public address is written to every listed name. A and AAAA are separate
 
 ### Phone
 
-![Status page for one zone on a phone. Status tiles stack, and the DNS table stays on the narrow screen.](docs/status-phone.png)
+![Status page for one zone on a phone. Each DNS record becomes a two-line row, so nothing scrolls sideways.](docs/status-phone.png)
 
-On a narrow screen the status tiles stack, and the DNS table can scroll sideways. The control switches Traditional Chinese, Simplified Chinese, and English.
+On a narrow screen each record becomes a two-line row. The menu switches Traditional Chinese, Simplified Chinese, and English. The first visit follows the browser language.
 
 To look at the layout on this machine without calling Cloudflare:
 
@@ -51,7 +50,7 @@ To look at the layout on this machine without calling Cloudflare:
 python3 -m web.dev_server
 ```
 
-That preview uses a single-zone sample.
+That preview uses a single-zone sample. Add `multi`, `failed`, or `waiting` to see the other samples.
 
 ## 🚀 Quick Start
 
@@ -121,7 +120,7 @@ docker compose -f docker-compose.multi.yml logs -f
 
 `WEB_UI` is off by default. Set it to `true` and the same process serves the page on the host network at `WEB_PORT` (8080 by default). Do not add `ports`. The port stays closed while `WEB_UI` is `false`. Open `http://127.0.0.1:8080`.
 
-The page shows that container's `DOMAIN`. There is no switch between setups. History is stored only when an address actually changes, up to 100 entries. A dry run does not store history. The version beside the LIVE chip is the one baked into the running image. `/api/status` includes it as `version`.
+The page shows that container's `DOMAIN`. There is no switch between setups. History is stored only when an address actually changes, up to 100 entries. A dry run does not store history. The version beside the title is the one baked into the running image. `/api/status` includes it as `version`.
 
 #### Dry run
 
@@ -167,7 +166,7 @@ The container name is `cloudflare-ddns`. On `SIGTERM` or `SIGINT`, the process s
 
 While the addresses match the last successful check, the round skips Cloudflare. A full check still runs at least once every `RECHECK_SECONDS` (one hour by default), so records edited by hand are reverted within that interval. With `DRY_RUN` on, every round is a full check.
 
-If the lookup or the Cloudflare API fails, existing records stay as they are.
+If the lookup or the Cloudflare API fails, records that were not updated stay as they are. When one zone fails, the others are still updated and reported, and the next round checks everything again.
 
 ### Configuration
 
@@ -182,7 +181,7 @@ Set these in the `environment` section of the compose file you start.
 | `CLOUDFLARE_ZONE_ID` | no | lookup | Same order and count as `DOMAIN` |
 | `INTERVAL_SECONDS` | no | `30` | Seconds between rounds. A positive integer |
 | `RECHECK_SECONDS` | no | `3600` | Full Cloudflare check while the address is unchanged |
-| `DNS_TTL` | no | `60` | TTL in seconds. Falls back to automatic TTL |
+| `DNS_TTL` | no | `60` | TTL in seconds. Falls back to automatic TTL. Proxied records always use automatic TTL |
 | `CF_PROXIED` | no | `false` | `true`, `1`, or `yes` enables the orange cloud |
 | `DRY_RUN` | no | `false` | `true`, `1`, or `yes` logs changes without writing |
 | `APPRISE_URLS` | no | empty | Notification URLs, separated by spaces |
@@ -255,6 +254,8 @@ That same version string is passed into the image build as `APP_VERSION`. The st
 │   ├── status-multi.png
 │   ├── status-phone.png
 │   └── status-single.png
+├── tests/
+│   └── test_updater.py
 ├── web/
 │   ├── dev_server.py
 │   ├── fixtures.py

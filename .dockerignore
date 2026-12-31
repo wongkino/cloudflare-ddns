@@ -2,3 +2,5 @@
 .git
 __pycache__/
 *.pyc
+web/dev_server.py
+web/fixtures.py

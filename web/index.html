@@ -3,690 +3,397 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>Cloudflare DDNS</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23f6821f'%3E%3Cpath d='M7 19a5 5 0 0 1-.6-9.96A6.5 6.5 0 0 1 18.9 10.6 4.25 4.25 0 0 1 18.5 19z'/%3E%3C/svg%3E">
 <style>
 :root {
-  --bg: #f1f2f5;
-  --surface: #ffffff;
+  --bg: #f4f5f7;
+  --surface: #fff;
   --ink: #1d1f2a;
-  --mute: #6b7280;
-  --line: #d9dde5;
-  --head: #e8eaef;
-  --orange: #F6821F;
-  --orange-soft: #fff1e3;
-  --grey-cloud: #6b7280;
-  --ok: #0e8a57;
-  font-family: Inter, "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+  --mute: #5c6370;
+  --line: #dfe2e8;
+  --tint: #eef0f3;
+  --brand: #f6821f;
+  --brand-ink: #a84a00;
+  --ok: #0b7a4c;
+  --bad: #b3261e;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light dark;
+  font: 14px/1.5 system-ui, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
 }
 
-* { box-sizing: border-box; }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14161b;
+    --surface: #1c1f26;
+    --ink: #e8eaee;
+    --mute: #a0a7b4;
+    --line: #2f343e;
+    --tint: #282d36;
+    --brand-ink: #ffa45c;
+    --ok: #4fce97;
+    --bad: #ff8f85;
+  }
+}
+
+* { box-sizing: border-box; margin: 0; }
 
 body {
-  margin: 0;
   min-height: 100vh;
-  color: var(--ink);
+  border-top: 3px solid var(--brand);
   background: var(--bg);
+  color: var(--ink);
 }
 
-.signal {
-  height: 3px;
-  background: var(--orange);
-}
-
-.topbar {
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-}
-
-.topbar-inner {
-  width: min(980px, 100%);
+header, main {
+  width: min(960px, 100%);
   margin: 0 auto;
-  padding:
-    12px max(14px, env(safe-area-inset-right))
-    12px max(14px, env(safe-area-inset-left));
+  padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
+}
+
+header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 12px;
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
+main { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
 
-.brand-sq {
-  width: 20px;
-  height: 20px;
-  border-radius: 3px;
-  background: var(--orange);
-  flex-shrink: 0;
-}
+h1 { font-size: 15px; }
+h2 { font-size: 14px; padding: 12px 16px; }
 
-h1 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
+.cloud { width: 18px; height: 18px; flex: none; fill: currentColor; }
+header .cloud { width: 24px; height: 24px; color: var(--brand); }
 
-.live {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 26px;
-  padding: 0 9px;
-  border-radius: 4px;
-  background: var(--orange-soft);
-  color: var(--orange);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
+.mute, #version { color: var(--mute); }
+#version { font-size: 12px; }
 
-.live.wait {
-  background: #eef0f3;
-  color: var(--mute);
-}
-
-.live .dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.version {
-  color: var(--mute);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.version[hidden] { display: none; }
-
-.lang {
-  display: flex;
+select, button {
+  min-height: 32px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface);
-}
-
-.lang button {
-  min-height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-right: 1px solid var(--line);
-  background: transparent;
-  color: var(--mute);
+  color: inherit;
   font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
   cursor: pointer;
 }
 
-.lang button:last-child { border-right: 0; }
+select { margin-left: auto; padding: 0 8px; }
+button { padding: 0 12px; }
+button:hover, select:hover { background: var(--tint); }
+:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
 
-.lang button:first-child { border-radius: 5px 0 0 5px; }
-.lang button:last-child { border-radius: 0 5px 5px 0; }
-
-.lang button[aria-pressed="true"] {
-  background: var(--orange);
-  color: #fff;
-}
-
-.lang button:focus-visible,
-button:focus-visible {
-  outline: 2px solid var(--orange);
-  outline-offset: 2px;
-  position: relative;
-  z-index: 1;
-}
-
-.lang button[aria-pressed="true"]:focus-visible {
-  outline-color: var(--ink);
-}
-
-main {
-  width: min(980px, 100%);
-  margin: 0 auto;
-  padding:
-    14px max(12px, env(safe-area-inset-right))
-    calc(36px + env(safe-area-inset-bottom))
-    max(12px, env(safe-area-inset-left));
-}
-
-.meta-strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.meta {
-  background: var(--surface);
+section {
+  margin-bottom: 16px;
   border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 10px 12px;
-}
-
-.meta dt {
-  margin: 0 0 4px;
-  color: var(--mute);
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.meta dd {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.meta dd.ok { color: var(--ok); }
-.meta dd.proxied { color: var(--orange); }
-
-.board {
+  border-radius: 10px;
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
   overflow: hidden;
-  margin-bottom: 12px;
 }
 
-.board-h {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
-  background: var(--head);
-}
-
-.board-h h2 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.addr-line {
+.status {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--line);
-  font-size: 12px;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 16px 16px 0;
 }
 
-.addr-line .lbl {
-  color: var(--mute);
-  font-weight: 600;
-  margin-right: 6px;
-}
-
-.addr-line .val {
-  font-family: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.table-wrap { overflow-x: auto; }
-
-table.dns {
-  width: 100%;
-  border-collapse: collapse;
-  min-width: 560px;
-}
-
-table.dns th {
-  text-align: left;
-  padding: 8px 12px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--mute);
-  background: #f7f8fa;
-  border-bottom: 1px solid var(--line);
-  white-space: nowrap;
-}
-
-table.dns td {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
-  font-size: 13px;
-  vertical-align: middle;
-}
-
-table.dns tr:last-child td { border-bottom: 0; }
-
-table.dns .zone-row td {
-  background: #fafbfc;
-  font-weight: 700;
-  font-size: 12px;
-  color: var(--mute);
-  letter-spacing: 0.02em;
-  padding-top: 8px;
-  padding-bottom: 8px;
-}
-
-.type-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 48px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 3px;
-  background: var(--ink);
-  color: #fff;
-  font-family: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.type-badge.aaaa {
-  background: #3b4252;
-}
-
-.name-cell {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.content-cell {
-  font-family: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: 12px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.proxy-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.proxy-pill.dns {
-  background: #eef0f3;
-  color: var(--grey-cloud);
-}
-
-.proxy-pill.proxied {
-  background: var(--orange-soft);
-  color: var(--orange);
-}
-
-.proxy-pill .cloud-ico {
-  width: 14px;
-  height: 9px;
-  border-radius: 50% 50% 42% 42%;
+#state { font-weight: 600; }
+#state::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
   background: currentColor;
-  position: relative;
-  flex-shrink: 0;
 }
+#state.wait { color: var(--mute); }
+#state.ok { color: var(--ok); }
+#state.bad { color: var(--bad); }
 
-.proxy-pill.proxied .cloud-ico {
-  box-shadow: 0 0 0 1px rgba(246, 130, 31, 0.2);
-}
+#checked { font-size: 13px; font-variant-numeric: tabular-nums; }
+#hint { padding: 4px 16px 0; font-size: 13px; }
+#hint:empty { display: none; }
 
-.history-list { padding: 0; }
-
-.change {
+#addresses { padding: 12px 16px 16px; }
+.address {
   display: grid;
-  grid-template-columns: 56px 1fr auto;
-  gap: 10px;
+  grid-template-columns: 48px minmax(0, auto) auto;
+  justify-content: start;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 40px;
+}
+.address dt { color: var(--mute); font-size: 13px; }
+.address dd { font: 600 17px/1.3 var(--mono); overflow-wrap: anywhere; }
+.address:first-child dd { font-size: clamp(22px, 6vw, 30px); letter-spacing: -.02em; }
+.address button { display: block; }
+.address dd.none { font: inherit; letter-spacing: 0; color: var(--mute); }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 10px 16px; border-top: 1px solid var(--line); text-align: left; }
+th { color: var(--mute); font-size: 12px; font-weight: 500; }
+thead th { padding-block: 6px; }
+.zone th { background: var(--tint); color: var(--ink); font-size: 13px; font-weight: 600; padding-block: 6px; }
+thead th:first-child { width: 92px; }
+td { overflow-wrap: anywhere; }
+
+.type {
+  display: inline-block;
+  min-width: 44px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--tint);
+  font: 600 12px/1.6 var(--mono);
+  text-align: center;
+}
+.ip { font-family: var(--mono); font-size: 13px; }
+.proxy { display: inline-flex; align-items: center; gap: 6px; color: var(--mute); white-space: nowrap; }
+.proxy.on { color: var(--brand-ink); }
+.proxy.on .cloud { color: var(--brand); }
+
+ol { padding: 0; list-style: none; }
+li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 0 12px;
   align-items: start;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--line);
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
 }
-
-.change:last-child { border-bottom: 0; }
-
-.change .type-badge { margin-top: 2px; }
-
-.change .body { min-width: 0; }
-
-.change .name {
-  font-size: 13px;
-  font-weight: 600;
-  margin-bottom: 4px;
-  overflow-wrap: anywhere;
-}
-
-.delta {
-  margin: 0;
-  font-family: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.delta b { font-weight: 600; }
-
-.when {
-  color: var(--mute);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  text-align: right;
-}
-
-.empty {
-  margin: 0;
-  padding: 18px 14px;
-  color: var(--mute);
-  font-size: 13px;
-}
-
-#hero-kicker { display: none; }
+li p { overflow-wrap: anywhere; }
+time { color: var(--mute); font-size: 12px; font-variant-numeric: tabular-nums; }
+.empty { padding: 16px; border-top: 1px solid var(--line); color: var(--mute); }
 
 @media (max-width: 640px) {
-  .meta-strip { grid-template-columns: 1fr; }
-  .change {
-    grid-template-columns: 48px 1fr;
-  }
-  .when {
-    grid-column: 2;
-    text-align: left;
-    white-space: normal;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .live .dot { transition: none; }
+  select, button { min-height: 44px; }
+  .address { min-height: 48px; }
+  thead { position: absolute; clip-path: inset(50%); }
+  tr { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 0 12px; padding: 10px 16px; border-top: 1px solid var(--line); }
+  th, td { padding: 0; border: 0; }
+  td:nth-child(3) { grid-area: 2 / 2 / 3 / 4; }
+  td:nth-child(4) { grid-area: 1 / 3; }
+  .zone { display: block; padding-block: 6px; background: var(--tint); }
+  time { grid-column: 2; }
 }
 </style>
 </head>
 <body>
-<div class="signal" aria-hidden="true"></div>
-<header class="topbar">
-  <div class="topbar-inner">
-    <div class="brand">
-      <span class="brand-sq" aria-hidden="true"></span>
-      <h1>Cloudflare DDNS</h1>
-      <span class="live wait" id="live"><span class="dot" aria-hidden="true"></span><span id="mode">讀取中</span></span>
-      <span class="version" id="version" hidden></span>
-    </div>
-    <div class="lang" id="lang" role="group">
-      <button type="button" data-lang="zh-Hant" aria-pressed="true">繁體</button>
-      <button type="button" data-lang="zh-Hans" aria-pressed="false">简体</button>
-      <button type="button" data-lang="en" aria-pressed="false">English</button>
-    </div>
-  </div>
+<svg style="display:none"><symbol id="cloud" viewBox="0 0 24 24"><path d="M7 19a5 5 0 0 1-.6-9.96A6.5 6.5 0 0 1 18.9 10.6 4.25 4.25 0 0 1 18.5 19z"/></symbol></svg>
+<header>
+  <svg class="cloud" aria-hidden="true"><use href="#cloud"/></svg>
+  <h1>Cloudflare DDNS</h1>
+  <span id="version"></span>
+  <select id="lang">
+    <option value="zh-Hant">繁體中文</option>
+    <option value="zh-Hans">简体中文</option>
+    <option value="en">English</option>
+  </select>
 </header>
 
 <main>
-  <p id="hero-kicker">讀取中</p>
-  <dl class="meta-strip">
-    <div class="meta">
-      <dt id="mode-label">狀況</dt>
-      <dd id="mode-metric">讀取中</dd>
+  <section>
+    <div class="status">
+      <p id="state" class="wait" role="status"></p>
+      <p id="checked" class="mute"></p>
     </div>
-    <div class="meta">
-      <dt id="cloud-label">雲朵</dt>
-      <dd id="cloud">—</dd>
-    </div>
-    <div class="meta">
-      <dt id="checked-label">上次核對</dt>
-      <dd id="checked">—</dd>
-    </div>
-  </dl>
-
-  <section class="board" aria-labelledby="records-title">
-    <div class="board-h">
-      <h2 id="records-title">監視中的紀錄</h2>
-    </div>
-    <div class="addr-line" id="addresses" aria-live="polite"></div>
-    <div class="table-wrap">
-      <table class="dns" aria-labelledby="records-title">
-        <thead>
-          <tr>
-            <th scope="col">Type</th>
-            <th scope="col">Name</th>
-            <th scope="col">Content</th>
-            <th scope="col">Proxy status</th>
-          </tr>
-        </thead>
-        <tbody id="zones"></tbody>
-      </table>
-    </div>
+    <p id="hint" class="mute"></p>
+    <dl id="addresses"></dl>
   </section>
 
-  <section class="board" aria-labelledby="history-title">
-    <div class="board-h"><h2 id="history-title">更換紀錄</h2></div>
-    <div class="history-list" id="history"></div>
+  <section>
+    <h2 id="records-title" data-t="records"></h2>
+    <table role="table" aria-labelledby="records-title">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" data-t="type"></th>
+          <th role="columnheader" data-t="name"></th>
+          <th role="columnheader" data-t="content"></th>
+          <th role="columnheader" data-t="proxy"></th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup" id="zones"></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2 data-t="history"></h2>
+    <div id="history"></div>
   </section>
 </main>
+
 <script>
 const COPY = {
   "zh-Hant": {
-    group: "語言",
-    version: "版本",
-    loading: "讀取中",
-    dryRun: "演練",
-    running: "運作中",
-    notStarted: "尚未開始",
-    proxied: "橙雲",
-    dnsOnly: "灰雲",
-    state: "狀況",
-    cloud: "雲朵",
-    checked: "上次核對",
-    now: "目前公網",
-    ipv4: "目前公網 IPv4",
-    ipv6: "目前公網 IPv6",
-    notChecked: "尚未核對",
-    records: "監視中的紀錄",
-    history: "更換紀錄",
-    newRecord: "新紀錄",
-    noAddress: "這個 zone 沒有可顯示的位址",
-    noZone: "尚未設定 zone",
-    noHistory: "還沒有更換紀錄",
+    language: "語言",
+    loading: "讀取中", running: "運作中", dryRun: "演練中", waiting: "等待第一次核對",
+    failed: "最近一次檢查失敗", offline: "連不上 DDNS 程式",
+    dryRunHint: "只列出準備做的變更，不會寫入 Cloudflare。",
+    failedHint: "未更新的紀錄保持原狀，下一輪會再試。原因請看容器日誌。",
+    offlineHint: "以下是最後一次讀到的內容，恢復連線後會自動更新。",
+    checked: (time, seconds) => `上次核對 ${time}，每 ${seconds} 秒一次`,
+    notFound: "查不到", pending: "尚未核對", copy: "複製", copied: "已複製",
+    records: "監視中的紀錄", type: "類型", name: "名稱", content: "內容", proxy: "代理狀態",
+    proxied: "橙雲", dnsOnly: "灰雲",
+    history: "更換紀錄", newRecord: "新紀錄", noHistory: "還沒有更換紀錄。位址改變時會列在這裡。",
   },
   "zh-Hans": {
-    group: "语言",
-    version: "版本",
-    loading: "读取中",
-    dryRun: "演练",
-    running: "运行中",
-    notStarted: "尚未开始",
-    proxied: "橙云",
-    dnsOnly: "灰云",
-    state: "状况",
-    cloud: "云朵",
-    checked: "上次核对",
-    now: "当前公网",
-    ipv4: "当前公网 IPv4",
-    ipv6: "当前公网 IPv6",
-    notChecked: "尚未核对",
-    records: "监视中的记录",
-    history: "更换记录",
-    newRecord: "新记录",
-    noAddress: "这个 zone 没有可显示的地址",
-    noZone: "尚未设定 zone",
-    noHistory: "还没有更换记录",
+    language: "语言",
+    loading: "读取中", running: "运行中", dryRun: "演练中", waiting: "等待第一次核对",
+    failed: "最近一次检查失败", offline: "连不上 DDNS 程序",
+    dryRunHint: "只列出准备做的变更，不会写入 Cloudflare。",
+    failedHint: "未更新的记录保持原状，下一轮会再试。原因请看容器日志。",
+    offlineHint: "以下是最后一次读到的内容，恢复连接后会自动更新。",
+    checked: (time, seconds) => `上次核对 ${time}，每 ${seconds} 秒一次`,
+    notFound: "查不到", pending: "尚未核对", copy: "复制", copied: "已复制",
+    records: "监视中的记录", type: "类型", name: "名称", content: "内容", proxy: "代理状态",
+    proxied: "橙云", dnsOnly: "灰云",
+    history: "更换记录", newRecord: "新记录", noHistory: "还没有更换记录。地址改变时会列在这里。",
   },
   en: {
-    group: "Language",
-    version: "Version",
-    loading: "Loading",
-    dryRun: "Dry run",
-    running: "Running",
-    notStarted: "Not started",
-    proxied: "Proxied",
-    dnsOnly: "DNS only",
-    state: "Status",
-    cloud: "Cloud",
-    checked: "Last check",
-    now: "Public address",
-    ipv4: "Public IPv4",
-    ipv6: "Public IPv6",
-    notChecked: "Not checked yet",
-    records: "Watched records",
-    history: "Changes",
-    newRecord: "New record",
-    noAddress: "This zone has no address to show",
-    noZone: "No zone configured",
-    noHistory: "No changes yet",
+    language: "Language",
+    loading: "Loading", running: "Running", dryRun: "Dry run", waiting: "Waiting for the first check",
+    failed: "The last check failed", offline: "Can’t reach the DDNS service",
+    dryRunHint: "Changes are only listed. Nothing is written to Cloudflare.",
+    failedHint: "Records that were not updated stay as they were. It will retry next round. See the container log for the reason.",
+    offlineHint: "Showing the last data received. This page updates once the connection is back.",
+    checked: (time, seconds) => `Last check ${time}, every ${seconds} s`,
+    notFound: "Not found", pending: "Not checked yet", copy: "Copy", copied: "Copied",
+    records: "Watched records", type: "Type", name: "Name", content: "Content", proxy: "Proxy status",
+    proxied: "Proxied", dnsOnly: "DNS only",
+    history: "Changes", newRecord: "New record", noHistory: "No changes yet. Address changes will be listed here.",
   },
 };
+const STORE = "cloudflare-ddns-lang";
+const $ = (id) => document.getElementById(id);
+const drawn = {};
+let copy;
+let data = null;
+let offline = false;
 
-const kicker = document.querySelector("#hero-kicker");
-const addressesEl = document.querySelector("#addresses");
-const liveEl = document.querySelector("#live");
-const modeEl = document.querySelector("#mode");
-const modeMetric = document.querySelector("#mode-metric");
-const cloudEl = document.querySelector("#cloud");
-const checkedEl = document.querySelector("#checked");
-const zonesEl = document.querySelector("#zones");
-const historyEl = document.querySelector("#history");
-const lang = document.querySelector("#lang");
-const versionEl = document.querySelector("#version");
-let language = "zh-Hant";
-let current = null;
+const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const ip = (value) => esc(value).replaceAll(":", ":<wbr>");
+const badge = (kind) => `<span class="type">${esc(kind)}</span>`;
 
-function t(key) { return COPY[language][key]; }
-function text(value) { return String(value ?? ""); }
-function escapeHtml(value) {
-  return text(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
 function clock(value) {
-  if (!value) return t("notChecked");
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
+  if (Number.isNaN(date.getTime())) return String(value);
   const pad = (part) => String(part).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
-function ip(value) {
-  return escapeHtml(value).replaceAll(":", ":<wbr>");
-}
-function before(value) {
-  return value ? ip(value) : escapeHtml(t("newRecord"));
-}
-function badge(kind) {
-  const mark = kind === "AAAA" ? " aaaa" : "";
-  return `<span class="type-badge${mark}">${escapeHtml(kind)}</span>`;
+
+// 內容沒變就不重畫，選取的文字和焦點才不會每 5 秒被清掉，螢幕閱讀器也不會重複朗讀。
+function put(id, html) {
+  if (drawn[id] === html) return;
+  drawn[id] = html;
+  $(id).innerHTML = html;
 }
 
-function applyLanguage(next) {
-  language = COPY[next] ? next : "zh-Hant";
-  try { localStorage.setItem("cloudflare-ddns-lang", language); } catch (_) {}
-  document.documentElement.lang = language;
-  lang.setAttribute("aria-label", t("group"));
-  for (const button of lang.querySelectorAll("button")) {
-    button.setAttribute("aria-pressed", String(button.dataset.lang === language));
-  }
-  document.querySelector("#records-title").textContent = t("records");
-  document.querySelector("#history-title").textContent = t("history");
-  document.querySelector("#mode-label").textContent = t("state");
-  document.querySelector("#cloud-label").textContent = t("cloud");
-  document.querySelector("#checked-label").textContent = t("checked");
-  if (current) render(current);
-  else {
-    kicker.textContent = t("loading");
-    modeEl.textContent = t("loading");
-    modeMetric.textContent = t("loading");
-    showVersion(null);
-  }
+function status() {
+  if (offline) return ["offline", "bad"];
+  if (!data) return ["loading", "wait"];
+  if (data.failed) return ["failed", "bad"];
+  if (!data.watching) return ["waiting", "wait"];
+  return data.dry_run ? ["dryRun", "wait"] : ["running", "ok"];
 }
 
-function showVersion(data) {
-  const version = data ? text(data.version).trim() : "";
-  versionEl.hidden = !version;
-  versionEl.textContent = version ? `${t("version")} ${version}` : "";
-  document.title = version ? `Cloudflare DDNS · ${version}` : "Cloudflare DDNS";
+function render() {
+  const [state, tone] = status();
+  put("state", copy[state]);
+  $("state").className = tone;
+  put("hint", copy[`${state}Hint`] || "");
+  if (!data) return;
+
+  put("version", esc(data.version));
+  put("checked", data.updated_at ? esc(copy.checked(clock(data.updated_at), data.interval_seconds)) : "");
+
+  const missing = data.updated_at ? copy.notFound : copy.pending;
+  put("addresses", data.types.map((kind) => {
+    const address = data.addresses[kind];
+    const label = kind === "A" ? "IPv4" : "IPv6";
+    return `<div class="address"><dt>${label}</dt>${address
+      ? `<dd>${ip(address)}</dd><dd><button type="button" aria-label="${copy.copy} ${label}">${copy.copy}</button></dd>`
+      : `<dd class="none">${missing}</dd>`}</div>`;
+  }).join(""));
+
+  const proxy = `<span class="proxy${data.proxied ? " on" : ""}"><svg class="cloud" aria-hidden="true"><use href="#cloud"/></svg>${data.proxied ? copy.proxied : copy.dnsOnly}</span>`;
+  put("zones", data.zones.map((zone) => `
+    <tr role="row" class="zone"><th role="rowheader" colspan="4">${esc(zone.domain)}</th></tr>${
+    zone.names.flatMap((name) => data.types.map((kind) => `
+    <tr role="row">
+      <td role="cell">${badge(kind)}</td>
+      <td role="cell">${esc(name)}</td>
+      <td role="cell">${data.addresses[kind] ? `<span class="ip">${ip(data.addresses[kind])}</span>` : `<span class="mute">${missing}</span>`}</td>
+      <td role="cell">${proxy}</td>
+    </tr>`)).join("")}`).join(""));
+
+  put("history", data.history.length
+    ? `<ol>${data.history.map((item) => `
+      <li>${badge(item.type)}<div><p>${esc(item.name)}</p>
+        <p class="ip"><span class="mute">${item.before ? ip(item.before) : copy.newRecord} →</span> ${ip(item.after)}</p></div>
+        <time datetime="${esc(item.at)}">${esc(clock(item.at))}</time></li>`).join("")}</ol>`
+    : `<p class="empty">${copy.noHistory}</p>`);
 }
 
-function render(data) {
-  current = data;
-  showVersion(data);
-  const types = data.types && data.types.length ? data.types : ["A", "AAAA"];
-  const addresses = data.addresses || {};
-  const cloud = data.proxied ? t("proxied") : t("dnsOnly");
-  const live = Boolean(data.watching) && !data.dry_run;
-  liveEl.classList.toggle("wait", !live);
-  const statusText = data.dry_run ? t("dryRun") : data.watching ? t("running") : t("notStarted");
-  modeEl.textContent = live ? "LIVE" : statusText;
-  modeMetric.textContent = statusText;
-  modeMetric.classList.toggle("ok", Boolean(data.watching) && !data.dry_run);
-  cloudEl.textContent = cloud;
-  cloudEl.classList.toggle("proxied", Boolean(data.proxied));
-  checkedEl.textContent = data.updated_at ? clock(data.updated_at) : t("notChecked");
-  kicker.textContent = types.length === 1 ? (types[0] === "A" ? t("ipv4") : t("ipv6")) : t("now");
-  addressesEl.innerHTML = types.map((kind) => {
-    const shown = addresses[kind] ? ip(addresses[kind]) : escapeHtml(t("notChecked"));
-    const label = kind === "A" ? t("ipv4") : t("ipv6");
-    return `<span><span class="lbl">${escapeHtml(label)}</span><span class="val">${shown}</span></span>`;
-  }).join("");
-  const proxyClass = data.proxied ? "proxied" : "dns";
-  const zones = data.zones || [];
-  if (!zones.length) {
-    zonesEl.innerHTML = `<tr><td colspan="4" class="empty">${escapeHtml(t("noZone"))}</td></tr>`;
-  } else {
-    zonesEl.innerHTML = zones.map((zone) => {
-      const names = zone.names || [];
-      const rows = names.length
-        ? names.flatMap((name) => types.map((kind) => `
-          <tr>
-            <td>${badge(kind)}</td>
-            <td class="name-cell">${escapeHtml(name)}</td>
-            <td class="content-cell">${addresses[kind] ? ip(addresses[kind]) : escapeHtml(t("notChecked"))}</td>
-            <td><span class="proxy-pill ${proxyClass}"><span class="cloud-ico" aria-hidden="true"></span>${escapeHtml(cloud)}</span></td>
-          </tr>`)).join("")
-        : `<tr><td colspan="4" class="empty">${escapeHtml(t("noAddress"))}</td></tr>`;
-      return `<tr class="zone-row"><td colspan="4">${escapeHtml(zone.domain)}</td></tr>${rows}`;
-    }).join("");
-  }
-  const items = data.history || [];
-  historyEl.innerHTML = items.length
-    ? items.map((item) => `
-      <div class="change">
-        ${badge(item.type)}
-        <div class="body">
-          <div class="name">${escapeHtml(item.name)}</div>
-          <p class="delta"><b>${before(item.before)}</b> → <b>${ip(item.after)}</b></p>
-        </div>
-        <div class="when">${escapeHtml(clock(item.at))}</div>
-      </div>`).join("")
-    : `<p class="empty">${escapeHtml(t("noHistory"))}</p>`;
+function setLanguage(language) {
+  copy = COPY[language];
+  document.documentElement.lang = $("lang").value = language;
+  $("lang").setAttribute("aria-label", copy.language);
+  for (const node of document.querySelectorAll("[data-t]")) node.textContent = copy[node.dataset.t];
+  render();
 }
 
-lang.addEventListener("click", (event) => {
-  const button = event.target.closest("button");
-  if (!button) return;
-  applyLanguage(button.dataset.lang);
+function preferred() {
+  try {
+    const saved = localStorage.getItem(STORE);
+    if (COPY[saved]) return saved;
+  } catch (_) {}
+  const language = navigator.language || "";
+  if (!/^zh/i.test(language)) return "en";
+  return /hans|cn|sg/i.test(language) ? "zh-Hans" : "zh-Hant";
+}
+
+$("lang").addEventListener("change", (event) => {
+  try { localStorage.setItem(STORE, event.target.value); } catch (_) {}
+  setLanguage(event.target.value);
 });
 
-async function load() {
-  const response = await fetch("/api/status", { cache: "no-store" });
-  render(await response.json());
-}
+// 狀態頁通常走區網 http，navigator.clipboard 在那裡不能用，所以用選取加 execCommand。
+$("addresses").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  getSelection().selectAllChildren(button.parentElement.previousElementSibling);
+  if (!document.execCommand("copy")) return;
+  const label = button.getAttribute("aria-label");
+  const show = (text, spoken) => { button.textContent = text; button.setAttribute("aria-label", spoken); };
+  show(copy.copied, copy.copied);
+  setTimeout(show, 1500, copy.copy, label);
+});
 
-applyLanguage((() => { try { return localStorage.getItem("cloudflare-ddns-lang"); } catch (_) { return null; } })() || "zh-Hant");
-load();
-setInterval(load, 5000);
+async function poll() {
+  if (!document.hidden) {
+    try {
+      const response = await fetch("/api/status", { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      if (!response.ok) throw new Error(response.status);
+      data = await response.json();
+      offline = false;
+    } catch (_) {
+      offline = true;
+    }
+    render();
+  }
+  clearTimeout(poll.timer);
+  poll.timer = setTimeout(poll, 5000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+
+setLanguage(preferred());
+poll();
 </script>
 </body>
 </html>
